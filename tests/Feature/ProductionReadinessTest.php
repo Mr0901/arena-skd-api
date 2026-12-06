@@ -60,6 +60,21 @@ class ProductionReadinessTest extends TestCase
         );
         $this->assertTrue($vercelConfig['routes'][0]['continue'] ?? false);
 
+        // Pastikan api/index.php menormalkan SCRIPT_NAME agar Symfony tidak memotong prefix '/api' di Vercel
+        $apiEntrypoint = (string) file_get_contents(base_path('api/index.php'));
+        $this->assertStringContainsString("\$_SERVER['SCRIPT_NAME'] = '/index.php'", $apiEntrypoint);
+        $this->assertStringContainsString("\$_SERVER['PHP_SELF'] = '/index.php'", $apiEntrypoint);
+
+        $normalizedRequest = \Illuminate\Http\Request::create(
+            '/api/auth/register',
+            'POST',
+            [],
+            [],
+            [],
+            ['SCRIPT_NAME' => '/index.php', 'PHP_SELF' => '/index.php']
+        );
+        $this->assertSame('/api/auth/register', $normalizedRequest->getPathInfo());
+
         $netlifyOrigin = 'https://arena-skd-simulasi.netlify.app';
 
         foreach (['/api/auth/login', '/api/auth/register', '/api/login', '/api/register'] as $endpoint) {

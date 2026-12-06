@@ -9,7 +9,10 @@ use App\Http\Controllers\Api\TryoutPackageController;
 use Illuminate\Support\Facades\Route;
 
 $registerApiRoutes = function (): void {
-    // Autentikasi Publik
+    // Autentikasi Publik (stateless, tanpa middleware web / CSRF)
+    Route::post('/register', [AuthController::class, 'register'])->name('register');
+    Route::post('/login', [AuthController::class, 'login'])->name('login');
+
     Route::prefix('auth')->group(function () {
         Route::post('/register', [AuthController::class, 'register'])->name('auth.register');
         Route::post('/login', [AuthController::class, 'login'])->name('auth.login');

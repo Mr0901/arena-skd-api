@@ -40,15 +40,52 @@ class ProductionReadinessTest extends TestCase
     public function test_cors_config_allows_api_and_wildcard_origins_for_netlify_and_android(): void
     {
         $this->assertSame(['api/*', 'sanctum/csrf-cookie'], config('cors.paths'));
+        $this->assertSame(['*'], config('cors.allowed_methods'));
         $this->assertSame(['*'], config('cors.allowed_origins'));
+        $this->assertSame(['*'], config('cors.allowed_headers'));
+        $this->assertFalse(config('cors.supports_credentials'));
 
-        $response = $this->withHeaders([
-            'Origin' => 'https://arena-skd.netlify.app',
-            'Access-Control-Request-Method' => 'POST',
-        ])->options('/api/auth/login');
+        $vercelConfig = json_decode((string) file_get_contents(base_path('vercel.json')), true);
+        $this->assertIsArray($vercelConfig);
+        $this->assertArrayNotHasKey('headers', $vercelConfig);
 
-        $response->assertNoContent();
-        $this->assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
+        $netlifyOrigin = 'https://arena-skd-simulasi.netlify.app';
+
+        foreach (['/api/auth/login', '/api/auth/register', '/api/login', '/api/register'] as $endpoint) {
+            $preflight = $this->withHeaders([
+                'Origin' => $netlifyOrigin,
+                'Access-Control-Request-Method' => 'POST',
+                'Access-Control-Request-Headers' => 'Content-Type, Authorization',
+            ])->options($endpoint);
+
+            $preflight->assertNoContent();
+            $this->assertSame('*', $preflight->headers->get('Access-Control-Allow-Origin'));
+            $this->assertNull($preflight->headers->get('Access-Control-Allow-Credentials'));
+        }
+
+        // Pastikan POST registrasi & login berjalan stateless tanpa CSRF token dari origin Netlify
+        $register = $this->withHeaders([
+            'Origin' => $netlifyOrigin,
+        ])->postJson('/api/register', [
+            'name' => 'Peserta Netlify',
+            'email' => 'netlify@arenaskd.id',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'formasi_target' => 'umum',
+        ]);
+
+        $register->assertCreated();
+        $this->assertSame('*', $register->headers->get('Access-Control-Allow-Origin'));
+
+        $login = $this->withHeaders([
+            'Origin' => $netlifyOrigin,
+        ])->postJson('/api/login', [
+            'email' => 'netlify@arenaskd.id',
+            'password' => 'password123',
+        ]);
+
+        $login->assertOk()->assertJsonPath('success', true);
+        $this->assertSame('*', $login->headers->get('Access-Control-Allow-Origin'));
     }
 
     public function test_privacy_policy_and_terms_pages_are_publicly_accessible(): void

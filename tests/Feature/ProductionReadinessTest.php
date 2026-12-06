@@ -48,6 +48,17 @@ class ProductionReadinessTest extends TestCase
         $vercelConfig = json_decode((string) file_get_contents(base_path('vercel.json')), true);
         $this->assertIsArray($vercelConfig);
         $this->assertArrayNotHasKey('headers', $vercelConfig);
+        $this->assertSame('/api/(.*)', $vercelConfig['routes'][0]['src'] ?? null);
+        $this->assertSame('*', $vercelConfig['routes'][0]['headers']['Access-Control-Allow-Origin'] ?? null);
+        $this->assertSame(
+            'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+            $vercelConfig['routes'][0]['headers']['Access-Control-Allow-Methods'] ?? null
+        );
+        $this->assertSame(
+            'X-Requested-With, Content-Type, Accept, Authorization',
+            $vercelConfig['routes'][0]['headers']['Access-Control-Allow-Headers'] ?? null
+        );
+        $this->assertTrue($vercelConfig['routes'][0]['continue'] ?? false);
 
         $netlifyOrigin = 'https://arena-skd-simulasi.netlify.app';
 

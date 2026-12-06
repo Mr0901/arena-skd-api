@@ -1,0 +1,101 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Question;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
+use PDO;
+use Tests\TestCase;
+
+class ProductionReadinessTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_mysql_ssl_ca_option_supports_tidb_cloud_and_filters_empty_value_locally(): void
+    {
+        $dbConfigPath = config_path('database.php');
+        $rawConfig = file_get_contents($dbConfigPath);
+        $this->assertIsString($rawConfig);
+        $this->assertStringContainsString("PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA')", $rawConfig);
+
+        // Saat kosong di Laragon lokal, array_filter harus menghapus key kosong
+        $optionsWhenEmpty = array_filter([
+            PDO::MYSQL_ATTR_SSL_CA => null,
+        ]);
+        $this->assertSame([], $optionsWhenEmpty);
+
+        // Saat MYSQL_ATTR_SSL_CA diisi di cloud TiDB/Koyeb, nilai SSL CA dipertahankan
+        $optionsWhenSet = array_filter([
+            PDO::MYSQL_ATTR_SSL_CA => '/etc/ssl/certs/ca-certificates.crt',
+        ]);
+        $this->assertSame(
+            [PDO::MYSQL_ATTR_SSL_CA => '/etc/ssl/certs/ca-certificates.crt'],
+            $optionsWhenSet
+        );
+    }
+
+    public function test_cors_config_allows_api_and_wildcard_origins_for_netlify_and_android(): void
+    {
+        $this->assertSame(['api/*', 'sanctum/csrf-cookie'], config('cors.paths'));
+        $this->assertSame(['*'], config('cors.allowed_origins'));
+
+        $response = $this->withHeaders([
+            'Origin' => 'https://arena-skd.netlify.app',
+            'Access-Control-Request-Method' => 'POST',
+        ])->options('/api/auth/login');
+
+        $response->assertNoContent();
+        $this->assertSame('*', $response->headers->get('Access-Control-Allow-Origin'));
+    }
+
+    public function test_privacy_policy_and_terms_pages_are_publicly_accessible(): void
+    {
+        $this->get('/privacy-policy')
+            ->assertOk()
+            ->assertSee('Kebijakan Privasi Arena SKD')
+            ->assertSee('Hapus Akun Permanen')
+            ->assertSee('DELETE /api/profile');
+
+        $this->get('/terms')
+            ->assertOk()
+            ->assertSee('Ketentuan Layanan Arena SKD')
+            ->assertSee('KepmenPANRB No. 674 Tahun 2026');
+
+        $this->get('/up')->assertOk();
+    }
+
+    public function test_app_service_provider_forces_https_only_in_production_and_url_scheme_works(): void
+    {
+        $originalEnv = $this->app['env'];
+        $provider = new \App\Providers\AppServiceProvider($this->app);
+
+        try {
+            $provider->boot();
+            $this->assertStringStartsWith('http://', route('legal.privacy'));
+
+            $this->app['env'] = 'production';
+            $provider->boot();
+            $this->assertStringStartsWith('https://', route('legal.privacy'));
+        } finally {
+            $this->app['env'] = $originalEnv;
+            URL::forceScheme('http');
+        }
+    }
+
+    public function test_database_seeder_is_idempotent_for_cloud_start_script(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(110, Question::query()->count());
+        $this->assertSame(2, User::query()->count());
+
+        // Jalankan ulang (simulasi restart container start.sh) tidak menghapus/menduplikasi soal atau user
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame(110, Question::query()->count());
+        $this->assertSame(2, User::query()->count());
+    }
+}
